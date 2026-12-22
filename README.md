@@ -1,3 +1,7 @@
+<p align="center">
+  <img width="100%" src="https://assets.solidjs.com/banner?type=Ecosystem&background=tiles&project=solid-cytoscape" alt="solid-cytoscape">
+</p>
+
 # @dschz/solid-cytoscape
 
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
