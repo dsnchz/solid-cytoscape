@@ -1,0 +1,50 @@
+# @dschz/solid-cytoscape — agent cheatsheet
+
+Cytoscape.js 3 graphs as SolidJS 2.0 components. Solid 2.0 only: solid-js@^2.0.0 with @solidjs/web on the
+same version, cytoscape@^3.31.1, and `"jsx": "preserve"` + `"jsxImportSource": "@solidjs/web"`.
+
+```bash
+npm install @dschz/solid-cytoscape cytoscape solid-js @solidjs/web
+```
+
+```tsx
+import { Cytoscape, useCytoscape, useCytoscapeState } from "@dschz/solid-cytoscape";
+
+<Cytoscape
+  style={{ height: "400px" }} // required: the graph fills this element, which has no height of its own
+  elements={graph} // optional: a list, or { nodes, edges }; a store, projection or async value too
+  stylesheet={[{ selector: "node", style: { label: "data(label)" } }]} // Cytoscape's `style` option
+  layout={{ name: "cose" }}
+  events={{ "tap node": (event) => open(event.target.id()) }}
+  onCreate={(cy) => {}}
+>
+  <Cytoscape.Node id="group">
+    <Cytoscape.Node id="a" data={{ label: "A" }} /> {/* child of "group" */}
+  </Cytoscape.Node>
+  <Cytoscape.Edge source="a" target="b" />
+  <Tooltip /> {/* anything else renders above the graph, with pointer-events: none */}
+</Cytoscape>;
+```
+
+## Rules
+
+- `style` is CSS for the container; the graph's style is `stylesheet`.
+- Element data goes in `data`, class names in `classes`.
+- Ids are unique across nodes and edges. A node needs one; an edge without one gets a generated id.
+- Props are applied when they change, never re-asserted: user drags, selection, zoom and `cy.*` calls stay.
+- Edges wait for both nodes, nodes for their parent. Order of declaration does not matter.
+- `layout` runs at the start, when it changes, and when elements are added, removed or moved.
+  `relayout={false}` turns the last off. A `zoom` or `pan` prop makes layouts default to `fit: false`.
+- Event keys are one event name, then an optional selector: `"tap node.big"`. Not several names.
+- Handlers in `events` do not hear changes made by props; `cy.on()` listeners do.
+- `useCytoscape()` and `useCytoscapeState(events, read, { equals }?)` work only inside `<Cytoscape>`. Both
+  return accessors that wait for the instance. `read` returns a new object? Pass `equals` to compare it.
+- `cy` is not reactive. Use `useCytoscapeState("select unselect", (cy) => cy.$(":selected").length)`.
+- Options without a Cytoscape setter (`wheelSensitivity`, `renderer`, `headless`, ...) are read once.
+- Extensions: `cytoscape.use(extension)` at module level, before rendering.
+
+## Performance
+
+- Prefer a store (`createStore`) or a projection (`createProjection` + `reconcile(next, "id")`) for graphs that
+  change often: a written field patches one element, whatever the size of the graph.
+- Prefer `classes` and `data()` mappers in the stylesheet over a `style` per element.

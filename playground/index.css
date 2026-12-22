@@ -1,0 +1,39 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #1e293b;
+  background: #f8fafc;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 4rem;
+}
+section {
+  margin-top: 2.5rem;
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.75rem 0;
+}
+.graph {
+  height: 360px;
+  background: white;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+}
+.tooltip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 28px));
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  color: white;
+  background: #0f172a;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}

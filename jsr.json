@@ -1,0 +1,18 @@
+{
+  "name": "@dschz/solid-cytoscape",
+  "version": "0.0.0",
+  "license": "MIT",
+  "exports": "./dist/jsr/index.js",
+  "compilerOptions": {
+    "lib": ["dom", "dom.iterable", "esnext"]
+  },
+  "imports": {
+    "@solidjs/web": "npm:@solidjs/web@^2.0.0",
+    "cytoscape": "npm:cytoscape@^3.31.1",
+    "solid-js": "npm:solid-js@^2.0.0"
+  },
+  "publish": {
+    "include": ["LICENSE", "README.md", "CHANGELOG.md", "llms.txt", "dist/jsr/**"],
+    "exclude": ["!dist"]
+  }
+}

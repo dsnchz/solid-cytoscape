@@ -1,0 +1,10 @@
+coverage
+dist
+node_modules
+
+.env
+.DS_Store
+/*.tgz
+
+# Agent context & planning (local-only, per-machine)
+.agent/
