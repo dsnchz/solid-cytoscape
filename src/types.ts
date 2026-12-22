@@ -63,7 +63,14 @@ type OuterAttributes = Readonly<JSX.AriaAttributes> & {
   readonly [Name in `data-${string}`]?: string | number | boolean | undefined;
 };
 
-type PassedProps = Readonly<Omit<cytoscape.CytoscapeOptions, OwnOption>> & OuterAttributes;
+type PassedProps = Readonly<Omit<cytoscape.CytoscapeOptions, OwnOption>> &
+  OuterAttributes & {
+    // Missing in Cytoscape's typings: the first in the older ones, the second in all.
+    /** How long to wait for a second tap before `onetap` fires, in ms. @default 250 */
+    readonly multiClickDebounceTime?: number;
+    /** The renderer, by name, and its options. */
+    readonly renderer?: { readonly name?: string; readonly [option: string]: unknown };
+  };
 
 export type CytoscapeProps = PassedProps & {
   /** The elements of the graph, next to the ones declared as children. */
@@ -129,12 +136,17 @@ type ElementProps = {
 export type NodeProps<Data extends object = Record<string, unknown>> = ElementProps & {
   /** Identifies the node. Unique in the graph, edges included. */
   readonly id: string;
-  /** The node's data, for the stylesheet (`data(label)`), selectors and layouts. */
+  /**
+   * The node's data, for the stylesheet (`data(label)`), selectors and layouts. A `parent` in it
+   * counts where neither the prop nor the nesting names one.
+   */
   readonly data?: Data;
   /** The compound node this one is in. A node inside another `<Cytoscape.Node>` needs none. */
   readonly parent?: string;
   /** Where the node is. Applied when it changes: the user and layouts can still move it. */
   readonly position?: cytoscape.Position;
+  /** Where the node is on the screen, in pixels from the graph's corner. Wins over `position`. */
+  readonly renderedPosition?: cytoscape.Position;
   /** Whether the node cannot be moved by the user or a layout. @default false */
   readonly locked?: boolean;
   /** Whether the user can grab the node. @default true */
@@ -148,7 +160,10 @@ export type NodeProps<Data extends object = Record<string, unknown>> = ElementPr
 };
 
 export type EdgeProps<Data extends object = Record<string, unknown>> = ElementProps & {
-  /** Identifies the edge. Unique in the graph, nodes included; generated when left out. */
+  /**
+   * Identifies the edge. Unique in the graph, nodes included. When left out it is the `id` in
+   * `data`, or a generated one.
+   */
   readonly id?: string;
   /** The id of the node the edge starts at. The edge is shown once both its nodes exist. */
   readonly source: string;
@@ -156,6 +171,8 @@ export type EdgeProps<Data extends object = Record<string, unknown>> = ElementPr
   readonly target: string;
   /** The edge's data, for the stylesheet (`data(weight)`), selectors and layouts. */
   readonly data?: Data;
+  /** Whether dragging the edge pans the graph. @default true */
+  readonly pannable?: boolean;
   /** Handlers for the edge's events, by event name. */
   readonly events?: EdgeEvents;
 };

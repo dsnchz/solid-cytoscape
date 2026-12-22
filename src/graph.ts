@@ -54,6 +54,16 @@ const diffFields = (previous: Fields, next: Fields) => {
   return { set: changed ? set : undefined, removed };
 };
 
+/** What to write to turn one set of fields into another: a field that is gone is `undefined`. */
+export const changedFields = (previous: Fields, next: Fields): Fields | undefined => {
+  const { set, removed } = diffFields(previous, next);
+  if (!set && removed.length === 0) return undefined;
+  return { ...Object.fromEntries(removed.map((key) => [key, undefined])), ...set };
+};
+
+/** Fields that `data()` never writes, though each means something to one of the groups only. */
+const FIXED_FIELDS = ["parent", "source", "target"] as const;
+
 /**
  * Keeps declared handlers from hearing what the declaration itself does. Cytoscape emits the same
  * events whoever acts: a `selected` prop emits `select` as a click does. A handler that writes the
@@ -116,21 +126,29 @@ const patch = (
   next: ElementSpec,
   guard: Echo["guard"],
 ) => {
-  const data = diffFields(previous.data, next.data);
-  if (data.removed.length > 0) element.removeData(data.removed.join(" "));
-  if (data.set) element.data(data.set);
-
-  const scratch = diffFields(previous.scratch, next.scratch);
-  for (const name of scratch.removed) element.removeScratch(name);
-  if (scratch.set) {
-    for (const [name, value] of Object.entries(scratch.set)) element.scratch(name, value);
+  // As objects, not name by name: Cytoscape splits names at spaces, and reads dots as a path.
+  const data = changedFields(previous.data, next.data);
+  if (data) {
+    const own = element.data() as Record<string, unknown>;
+    // In the spec's data these are the caller's own: a node's `source`, say, or an edge's `parent`.
+    for (const key of FIXED_FIELDS) if (Object.hasOwn(data, key)) own[key] = data[key];
+    element.data(data);
   }
 
-  if (next.position && !samePosition(previous.position, next.position)) {
+  const scratch = changedFields(previous.scratch, next.scratch);
+  // The typings only know it by name.
+  if (scratch) (element as unknown as { scratch: (fields: Fields) => unknown }).scratch(scratch);
+
+  const moved = !samePosition(previous.position, next.position) && next.position;
+  const movedOnScreen =
+    !samePosition(previous.renderedPosition, next.renderedPosition) && next.renderedPosition;
+  if (moved || movedOnScreen) {
     // A locked node ignores a new position. The lock is meant for the user, not for the app.
     const locked = element.locked();
     if (locked) element.unlock();
-    element.position({ ...next.position });
+    if (moved) element.position({ ...moved });
+    // Last, as it is the one that counts in a new element with both.
+    if (movedOnScreen) element.renderedPosition({ ...movedOnScreen });
     if (locked) element.lock();
   }
 

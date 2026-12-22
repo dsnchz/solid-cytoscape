@@ -3,7 +3,7 @@ import { useContext } from "solid-js";
 
 import { ParentContext, useCytoscapeContext } from "./context";
 import { createElement } from "./createElement";
-import type { ElementSource } from "./element";
+import type { ElementSource, Fields } from "./element";
 import type { EdgeProps, ElementEvents, NodeProps } from "./types";
 
 /**
@@ -24,20 +24,24 @@ export const Node = <Data extends object = Record<string, unknown>>(
   const { graph, scope } = useCytoscapeContext("<Cytoscape.Node>");
   const outer = useContext(ParentContext);
 
-  createElement(graph, scope, (): ElementSource => ({
-    group: "nodes",
-    data: { ...props.data, id: props.id, parent: props.parent ?? outer?.() },
-    position: props.position,
-    selected: props.selected,
-    selectable: props.selectable,
-    locked: props.locked,
-    grabbable: props.grabbable,
-    pannable: props.pannable,
-    classes: props.classes as string | string[] | undefined,
-    style: props.style,
-    scratch: props.scratch,
-    events: props.events as ElementEvents | undefined,
-  }));
+  createElement(graph, scope, (): ElementSource => {
+    const data = props.data as Fields | undefined;
+    return {
+      group: "nodes",
+      data: { ...data, id: props.id, parent: props.parent ?? outer?.() ?? data?.["parent"] },
+      position: props.position,
+      renderedPosition: props.renderedPosition,
+      selected: props.selected,
+      selectable: props.selectable,
+      locked: props.locked,
+      grabbable: props.grabbable,
+      pannable: props.pannable,
+      classes: props.classes as string | string[] | undefined,
+      style: props.style,
+      scratch: props.scratch,
+      events: props.events as ElementEvents | undefined,
+    };
+  });
 
   return <ParentContext value={() => props.id}>{props.children}</ParentContext>;
 };
@@ -56,16 +60,25 @@ export const Edge = <Data extends object = Record<string, unknown>>(
 ): JSX.Element => {
   const { graph, scope } = useCytoscapeContext("<Cytoscape.Edge>");
 
-  createElement(graph, scope, (): ElementSource => ({
-    group: "edges",
-    data: { ...props.data, id: props.id, source: props.source, target: props.target },
-    selected: props.selected,
-    selectable: props.selectable,
-    classes: props.classes as string | string[] | undefined,
-    style: props.style,
-    scratch: props.scratch,
-    events: props.events as ElementEvents | undefined,
-  }));
+  createElement(graph, scope, (): ElementSource => {
+    const data = props.data as Fields | undefined;
+    return {
+      group: "edges",
+      data: {
+        ...data,
+        id: props.id ?? data?.["id"],
+        source: props.source,
+        target: props.target,
+      },
+      selected: props.selected,
+      selectable: props.selectable,
+      pannable: props.pannable,
+      classes: props.classes as string | string[] | undefined,
+      style: props.style,
+      scratch: props.scratch,
+      events: props.events as ElementEvents | undefined,
+    };
+  });
 
   return null;
 };

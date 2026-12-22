@@ -32,9 +32,11 @@ import { Cytoscape, useCytoscape, useCytoscapeState } from "@dschz/solid-cytosca
 - `style` is CSS for the container; the graph's style is `stylesheet`.
 - `role`, `aria-*` and `data-*` go to the container. A canvas says nothing to a screen reader: set `role="img"` and
   `aria-label`, or `role="group"` when there are controls above the graph.
-- `stylesheet`, `layout`, `events` and `pan` can live in a store: a write to a nested field is applied.
+- `stylesheet`, `layout`, `events`, `data` (of the graph) and `pan` can live in a store: a write to a nested field is applied.
 - Element data goes in `data`, class names in `classes`.
-- Ids are shared by nodes and edges: no node and edge with the same one. A node needs one; an edge without one gets a generated id.
+- Ids are shared by nodes and edges: no node and edge with the same one. A node needs one; an edge without one gets the `id` in its `data`, or a generated one.
+- `elements` and JSX can express the same graphs. Handlers for one element: `events` on the component, or `"tap #id"` in
+  the graph's `events`. Changing the order of a list does not reorder the graph: give the layout a `sort`.
 - Props are applied when they change, never re-asserted: user drags, selection, zoom and `cy.*` calls stay.
 - Edges wait for both nodes, nodes for their parent. Order of declaration does not matter.
 - `layout` runs at the start, when it changes, and when elements are added, removed or moved.

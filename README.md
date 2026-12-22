@@ -80,17 +80,20 @@ The graph fills its element, so **give that a height** (`style` or `class`).
 </Cytoscape.Node>
 ```
 
-| Prop                                                              | On   |                                                  |
-| ----------------------------------------------------------------- | ---- | ------------------------------------------------ |
-| `id`                                                              | both | Required for a node, generated for an edge       |
-| `source`, `target`                                                | edge | Ids of the nodes it connects                     |
-| `data`                                                            | both | For the stylesheet, selectors and layouts        |
-| `classes`                                                         | both | A string or a list                               |
-| `position`, `parent`, `locked`, `grabbable`, `pannable`, children | node | See [Cytoscape's notation][notation]             |
-| `selected`, `selectable`, `style`, `scratch`                      | both | See [Cytoscape's notation][notation]             |
-| `events`                                                          | both | Handlers for this element, see [Events](#events) |
+| Prop                                                                      | On   |                                                                         |
+| ------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------- |
+| `id`                                                                      | both | Required for a node. For an edge the `id` in `data`, or a generated one |
+| `source`, `target`                                                        | edge | Ids of the nodes it connects                                            |
+| `data`                                                                    | both | For the stylesheet, selectors and layouts                               |
+| `classes`                                                                 | both | A string or a list                                                      |
+| `position`, `renderedPosition`, `parent`, `locked`, `grabbable`, children | node | See [Cytoscape's notation][notation]                                    |
+| `selected`, `selectable`, `pannable`, `style`, `scratch`                  | both | See [Cytoscape's notation][notation]                                    |
+| `events`                                                                  | both | Handlers for this element, see [Events](#events)                        |
 
 [notation]: https://js.cytoscape.org/#notation/elements-json
+
+A row can be passed as `data` whole: an `id` (for an edge) or `parent` in it counts where the component does not
+say otherwise.
 
 ### As a list, a store or a projection
 
@@ -123,6 +126,15 @@ const graph = createProjection(
 ```
 
 Plain immutable lists work as well: elements are matched by id, and equal ones are left alone.
+
+Both forms can express every graph that Cytoscape can, and the tests compare them with Cytoscape itself. They
+differ in three ways:
+
+- **Handlers for one element** are a prop of the components. For `elements`, select it in the graph's `events`:
+  `"tap #ann"`.
+- **A node needs an id.** Cytoscape generates one that is missing, but then a later list could not be matched.
+- **New nodes go last**, wherever in the list or the JSX they are. A layout that goes by order (`grid`, `circle`)
+  takes a `sort` function.
 
 ### Relational data
 
@@ -397,22 +409,22 @@ The accessor waits for the instance (Solid 2's async model), so it is never `und
 
 ## Props of `<Cytoscape>`
 
-| Prop                             |                                                                          |
-| -------------------------------- | ------------------------------------------------------------------------ |
-| `elements`, `children`           | The graph, see [Elements](#elements)                                     |
-| `stylesheet`                     | Cytoscape's `style` option                                               |
-| `layout`, `relayout`             | See [Layout](#layout)                                                    |
-| `events`                         | See [Events](#events)                                                    |
-| `onCreate`                       | See [The instance](#the-instance)                                        |
-| `ref`, `id`, `class`, `style`    | For the outer `div.solid-cytoscape`                                      |
-| `role`, `aria-*`, `data-*`       | For the same element, see [Accessibility](#accessibility)                |
-| `zoom`, `pan`                    | Applied when they change; the user can still zoom and pan                |
-| `minZoom`, `maxZoom`, `autolock` | Followed, as are the other options Cytoscape has a setter for            |
-| Every other `cytoscape()` option | Read once: `wheelSensitivity`, `renderer`, `headless`, `pixelRatio`, ... |
+| Prop                               |                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------ |
+| `elements`, `children`             | The graph, see [Elements](#elements)                                     |
+| `stylesheet`                       | Cytoscape's `style` option                                               |
+| `layout`, `relayout`               | See [Layout](#layout)                                                    |
+| `events`                           | See [Events](#events)                                                    |
+| `onCreate`                         | See [The instance](#the-instance)                                        |
+| `ref`, `id`, `class`, `style`      | For the outer `div.solid-cytoscape`                                      |
+| `role`, `aria-*`, `data-*`         | For the same element, see [Accessibility](#accessibility)                |
+| `zoom`, `pan`                      | Applied when they change; the user can still zoom and pan                |
+| `minZoom`, `autolock`, `data`, ... | Followed, as are the other options Cytoscape has a setter for            |
+| Every other `cytoscape()` option   | Read once: `wheelSensitivity`, `renderer`, `headless`, `pixelRatio`, ... |
 
 An option that becomes `undefined` keeps its last value.
 
-`stylesheet`, `layout`, `events` and `pan` can be in a store as well: a write to one of their fields is applied.
+`stylesheet`, `layout`, `events`, `data` and `pan` can be in a store as well: a write to one of their fields is applied.
 
 ## Async data and errors
 

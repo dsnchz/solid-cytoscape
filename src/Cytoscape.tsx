@@ -16,9 +16,9 @@ import {
 
 import { CytoscapeContext } from "./context";
 import { createElement } from "./createElement";
-import { type ElementSource, keyOf, samePosition } from "./element";
+import { copyFields, type ElementSource, keyOf, samePosition } from "./element";
 import { Edge, Node } from "./elements";
-import { createEcho, createGraph, type Echo } from "./graph";
+import { changedFields, createEcho, createGraph, type Echo } from "./graph";
 import type { CytoscapeProps, GraphElements, GraphEvents } from "./types";
 import { throwToBoundary } from "./utils";
 
@@ -54,26 +54,29 @@ const LIVE_OPTIONS = [
   "autolock",
   "autoungrabify",
   "autounselectify",
+  "multiClickDebounceTime",
   "zoom",
   "pan",
 ] as const satisfies readonly (keyof CytoscapeProps)[];
 
-type LiveOptions = { [K in (typeof LIVE_OPTIONS)[number]]?: CytoscapeProps[K] };
+type LiveOptions = { [K in (typeof LIVE_OPTIONS)[number] | "data"]?: CytoscapeProps[K] };
 
 const FILL = { position: "absolute", inset: "0" } as const;
 
 const NO_ELEMENTS: readonly ElementSource[] = [];
 
-/** A list can hold both nodes and edges: each element says which it is. */
-const nodesOf = (elements: GraphElements | undefined): readonly ElementSource[] =>
-  (Array.isArray(elements)
-    ? elements
-    : (elements as Exclude<GraphElements, readonly unknown[]> | undefined)?.nodes) ?? NO_ELEMENTS;
+type List = Extract<GraphElements, readonly unknown[]>;
 
-const edgesOf = (elements: GraphElements | undefined): readonly ElementSource[] =>
-  (Array.isArray(elements)
-    ? undefined
-    : (elements as Exclude<GraphElements, readonly unknown[]> | undefined)?.edges) ?? NO_ELEMENTS;
+const isList = (elements: GraphElements | undefined): elements is List => Array.isArray(elements);
+
+/** The elements of a flat list, where each says itself what it is. */
+const flatOf = (elements: GraphElements | undefined): readonly ElementSource[] =>
+  isList(elements) ? elements : NO_ELEMENTS;
+
+const groupOf = (
+  elements: GraphElements | undefined,
+  group: cytoscape.ElementGroup,
+): readonly ElementSource[] => (isList(elements) ? undefined : elements?.[group]) ?? NO_ELEMENTS;
 
 const applyLiveOptions = (cy: cytoscape.Core, previous: LiveOptions, next: LiveOptions) => {
   for (const key of LIVE_OPTIONS) {
@@ -82,8 +85,11 @@ const applyLiveOptions = (cy: cytoscape.Core, previous: LiveOptions, next: LiveO
     if (value === undefined || value === previous[key]) continue;
     // An inline `pan` is a new object whenever any option changes.
     if (key === "pan" && samePosition(previous.pan, next.pan)) continue;
-    (cy[key] as (value: unknown) => unknown)(value);
+    // (Not all of them are in the typings.)
+    (cy as unknown as Record<string, (value: unknown) => unknown>)[key]!(value);
   }
+  const data = changedFields(previous.data ?? {}, next.data ?? {});
+  if (data) cy.data(data);
 };
 
 const bindEvents = (cy: cytoscape.Core, events: GraphEvents, guard: Echo["guard"]) => {
@@ -177,6 +183,8 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
       const created = untrack(() =>
         cytoscape({
           ...options,
+          // A copy: Cytoscape keeps the object, and `cy.data()` writes into it.
+          data: copyFields(props.data),
           container,
           // The sync below adds the elements and runs the layout, now as later.
           elements: [],
@@ -196,7 +204,7 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
     },
   );
 
-  // Read once for both lists below. (The server has no such memo, hence `transparent`.)
+  // Read once for the lists below. (The server has no such memo, hence `transparent`.)
   const elements = isServer
     ? () => props.elements
     : createMemo(() => props.elements, { transparent: true });
@@ -213,6 +221,7 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
   // hands Cytoscape a plain one.
   const stylesheet = createMemo(() => deep(props.stylesheet));
   const layoutOptions = createMemo(() => deep(props.layout));
+  const data = createMemo(() => deep(props.data));
 
   let layout: cytoscape.Layouts | undefined;
   let created = false;
@@ -301,6 +310,7 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
     () => {
       const live: Record<string, unknown> = {};
       for (const key of LIVE_OPTIONS) live[key] = deep(props[key]);
+      live["data"] = data();
       return live as LiveOptions;
     },
     {
@@ -319,10 +329,13 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
 
   // Keyed by id: a changed field of a store re-runs one computation, and a new list re-runs those
   // whose element is another object.
-  const Declared = (list: { readonly of: readonly ElementSource[] }) => (
+  const Declared = (list: {
+    readonly of: readonly ElementSource[];
+    readonly group?: cytoscape.ElementGroup;
+  }) => (
     <For each={list.of} keyed={keyOf}>
       {(element) => {
-        createElement(graph, scope, element);
+        createElement(graph, scope, element, list.group);
         return null;
       }}
     </For>
@@ -331,7 +344,8 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
   return (
     <div
       {...attributes}
-      ref={props.ref}
+      // Applied once. Untracked, for props that are spread from a signal.
+      ref={untrack(() => props.ref)}
       id={props.id}
       class={["solid-cytoscape", props.class]}
       style={{ position: "relative", ...props.style }}
@@ -341,8 +355,9 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
         <CytoscapeContext value={{ cy, graph, scope, listen }}>
           {/* The `elements` prop is children too. While it first loads, nothing else waits for it. */}
           <Loading>
-            <Declared of={nodesOf(elements())} />
-            <Declared of={edgesOf(elements())} />
+            <Declared of={flatOf(elements())} />
+            <Declared of={groupOf(elements(), "nodes")} group="nodes" />
+            <Declared of={groupOf(elements(), "edges")} group="edges" />
           </Loading>
           {/* Children that read the instance wait for it here, not in a <Loading> above, whose
               fallback would take the place of the container the instance needs. */}

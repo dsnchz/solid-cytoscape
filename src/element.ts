@@ -12,7 +12,7 @@ export type ElementSpec = {
   /** The nodes an edge connects. */
   readonly source?: string;
   readonly target?: string;
-  /** The element's data without the fields above. */
+  /** The element's data without the fields above that its group has. */
   readonly data: Fields;
   readonly position?: cytoscape.Position;
   readonly renderedPosition?: cytoscape.Position;
@@ -34,13 +34,17 @@ export type ElementSource = Partial<Omit<cytoscape.ElementDefinition, "data" | "
   readonly events?: ElementEvents;
 };
 
-const STRUCTURE = new Set(["id", "parent", "source", "target"]);
+/** What each group keeps in its data to say where it is in the graph. The rest is the caller's. */
+const STRUCTURE: Readonly<Record<cytoscape.ElementGroup, readonly string[]>> = {
+  nodes: ["id", "parent"],
+  edges: ["id", "source", "target"],
+};
 
 const toId = (value: unknown): string | undefined =>
   value === undefined || value === null || value === "" ? undefined : String(value);
 
 /** A tracked, plain copy. Cytoscape writes into the objects it is given, so it never gets yours. */
-const copyFields = (value: object | undefined): Fields => {
+export const copyFields = (value: object | undefined): Fields => {
   const fields: Record<string, unknown> = {};
   if (value) for (const [key, field] of Object.entries(deep(value))) fields[key] = field;
   return fields;
@@ -64,12 +68,18 @@ export const keyOf = (source: ElementSource): string => {
  * tracks exactly this element: with a store, one written field re-runs one element.
  *
  * @param fallbackId - The id of an edge that has none of its own
+ * @param listGroup - The group of the list the element is in, for one that does not say
  */
-export const readElement = (source: ElementSource, fallbackId: string): ElementSpec => {
+export const readElement = (
+  source: ElementSource,
+  fallbackId: string,
+  listGroup?: cytoscape.ElementGroup,
+): ElementSpec => {
   const data = copyFields(source.data);
   const from = toId(data["source"]);
   const to = toId(data["target"]);
-  const group = source.group ?? (from !== undefined && to !== undefined ? "edges" : "nodes");
+  const group =
+    source.group ?? listGroup ?? (from !== undefined && to !== undefined ? "edges" : "nodes");
   const id = toId(data["id"]) ?? (group === "edges" ? fallbackId : undefined);
   if (id === undefined) {
     throw new Error("[solid-cytoscape] A node needs an id (`data.id`): updates are matched by it.");
@@ -82,7 +92,9 @@ export const readElement = (source: ElementSource, fallbackId: string): ElementS
     group,
     id,
     ...(group === "nodes" ? { parent: toId(data["parent"]) } : { source: from, target: to }),
-    data: Object.fromEntries(Object.entries(data).filter(([key]) => !STRUCTURE.has(key))),
+    data: Object.fromEntries(
+      Object.entries(data).filter(([key]) => !STRUCTURE[group].includes(key)),
+    ),
     position: copyPosition(source.position),
     renderedPosition: copyPosition(source.renderedPosition),
     flags,
