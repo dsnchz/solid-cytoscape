@@ -27,7 +27,8 @@ const viteConfig = defineViteConfig(({ command, isPreview }) => ({
     outDir: "playground/dist",
   },
   resolve: {
-    conditions: ["development", "browser"],
+    // Solid's development build, with its diagnostics, everywhere but on the deployed playground.
+    conditions: command === "build" || isPreview ? ["browser"] : ["development", "browser"],
     alias: {
       "~": path.resolve(import.meta.dirname, "./src"),
     },
