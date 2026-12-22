@@ -43,7 +43,14 @@ export const scenarios: readonly (() => Scenario)[] = [
       App: () => (
         <main>
           <p>Before</p>
-          <Cytoscape headless zoom={2} class="mine" onCreate={(cy) => graphs.push(cy)}>
+          <Cytoscape
+            headless
+            zoom={2}
+            class="mine"
+            role="group"
+            aria-label={label()}
+            onCreate={(cy) => graphs.push(cy)}
+          >
             <Cytoscape.Node id="group">
               <Cytoscape.Node id="a" data={{ label: label() }} />
             </Cytoscape.Node>

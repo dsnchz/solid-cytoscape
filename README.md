@@ -5,12 +5,19 @@
 # @dschz/solid-cytoscape
 
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![SolidJS](https://img.shields.io/badge/solid--js-2.0.0+-blue)](https://github.com/solidjs/solid)
+[![Cytoscape.js](https://img.shields.io/badge/cytoscape-3.31.1+-orange)](https://github.com/cytoscape/cytoscape.js)
 [![npm](https://img.shields.io/npm/v/@dschz/solid-cytoscape?color=blue)](https://www.npmjs.com/package/@dschz/solid-cytoscape)
 [![JSR](https://jsr.io/badges/@dschz/solid-cytoscape/score)](https://jsr.io/@dschz/solid-cytoscape)
 [![CI](https://github.com/dsnchz/solid-cytoscape/actions/workflows/ci.yaml/badge.svg)](https://github.com/dsnchz/solid-cytoscape/actions/workflows/ci.yaml)
 
 [Cytoscape.js](https://js.cytoscape.org) graphs for [SolidJS](https://solidjs.com) 2.0: declarative, and
 fine-grained down to the single node and edge.
+
+**[Open the live playground →](https://dsnchz.github.io/solid-cytoscape/)**
+
+Building with an AI agent? The package ships an [`llms.txt`](./llms.txt) cheatsheet
+(`node_modules/@dschz/solid-cytoscape/llms.txt`): the rules, and how to do the common things.
 
 - **Nodes and edges as components**, or as a list, a store or a projection. Or all of them together.
 - **One change, one element.** Every element is tracked on its own. Nothing diffs the graph.
@@ -398,11 +405,14 @@ The accessor waits for the instance (Solid 2's async model), so it is never `und
 | `events`                         | See [Events](#events)                                                    |
 | `onCreate`                       | See [The instance](#the-instance)                                        |
 | `ref`, `id`, `class`, `style`    | For the outer `div.solid-cytoscape`                                      |
+| `role`, `aria-*`, `data-*`       | For the same element, see [Accessibility](#accessibility)                |
 | `zoom`, `pan`                    | Applied when they change; the user can still zoom and pan                |
 | `minZoom`, `maxZoom`, `autolock` | Followed, as are the other options Cytoscape has a setter for            |
 | Every other `cytoscape()` option | Read once: `wheelSensitivity`, `renderer`, `headless`, `pixelRatio`, ... |
 
 An option that becomes `undefined` keeps its last value.
+
+`stylesheet`, `layout`, `events` and `pan` can be in a store as well: a write to one of their fields is applied.
 
 ## Async data and errors
 
@@ -415,8 +425,72 @@ const graph = createMemo(() => fetchGraph(id()));
 ```
 
 While the elements first load, the graph is there and empty but for what else is declared. During a refetch the
-previous elements stay. A rejected load goes to the nearest `<Errored>`. On the server the element is rendered
-without a graph; `renderToStream` waits for async elements and sends them along.
+previous elements stay. A rejected load goes to the nearest `<Errored>`.
+
+## Server rendering
+
+The server renders the outer element, with its attributes and size, and the content above the graph. The graph is
+drawn in the browser, inside that same element, once it is hydrated. Give the element a size, so that the page
+does not shift.
+
+- `renderToStream` waits for async elements and sends them to the browser with the page.
+- Content that reads `useCytoscape()` or `useCytoscapeState()` waits for the instance, so it is rendered in the
+  browser only. Handlers, `ref` and `onCreate` run there only too.
+- `@solidjs/vite-plugin` compiles the library for the server through the package's `solid` export condition.
+
+Without that condition (other server setups, or the JSR package) the prebuilt build is for the browser and cannot
+be imported on a server. Put the graph in a module of its own and load it with `clientOnly`:
+
+```tsx
+import { clientOnly } from "@solidjs/web";
+
+const ServiceMap = clientOnly(() => import("./ServiceMap"));
+
+<ServiceMap fallback={<div style={{ height: "400px" }} />} />;
+```
+
+## Accessibility
+
+Cytoscape draws on a canvas, which assistive technology cannot read. Say what the graph shows with `role` and
+`aria-label`:
+
+```tsx
+import { Cytoscape } from "@dschz/solid-cytoscape";
+
+export const AccessibleExample = () => (
+  <Cytoscape
+    role="img"
+    aria-label="The order service calls the payment service"
+    style={{ height: "300px" }}
+  >
+    <Cytoscape.Node id="orders" />
+    <Cytoscape.Node id="payments" />
+    <Cytoscape.Edge source="orders" target="payments" />
+  </Cytoscape>
+);
+```
+
+`role="img"` hides everything inside the element. With buttons or text above the graph, use `role="group"`. If the
+graph is the only place its data are shown, offer them as text too, such as a list or a table.
+
+## TypeScript
+
+| Type                                      | Is                                                     |
+| ----------------------------------------- | ------------------------------------------------------ |
+| `CytoscapeProps`                          | Every prop of `<Cytoscape>`                            |
+| `NodeProps<Data>`, `EdgeProps<Data>`      | The props of `<Cytoscape.Node>` and `<Cytoscape.Edge>` |
+| `GraphElements`                           | What `elements` takes: a list, or `{ nodes, edges }`   |
+| `GraphEvents`, `NodeEvents`, `EdgeEvents` | The `events` maps                                      |
+| `CytoscapeEventName`                      | The names of Cytoscape's own events                    |
+
+Everything else (`Core`, `StylesheetJson`, `LayoutOptions`, ...) comes from Cytoscape's own types. Name the type of
+an element's data to have it checked:
+
+```tsx
+type Service = { label: string; load: number };
+
+<Cytoscape.Node<Service> id="orders" data={{ label: "Orders", load: 0.4 }} />;
+```
 
 ## Performance
 
@@ -433,6 +507,17 @@ Median milliseconds in Chromium with production builds, for 10,000 nodes and 15,
 The last row is that library's `patch()` without React's own rendering. Tracking every element costs time at the
 start, and makes updates independent of the size of the graph. However many elements an update touches, they are
 applied in one batch, and the canvas is drawn once (twice if the layout runs), as with Cytoscape by hand.
+
+## Development
+
+```bash
+bun install
+bun start # the playground, at http://localhost:3000
+bun run test
+bunx playwright install && bun run test:e2e # in Chromium, Firefox and WebKit
+```
+
+Contributions are welcome.
 
 ## License
 

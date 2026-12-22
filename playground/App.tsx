@@ -70,6 +70,8 @@ const Team = () => {
       </div>
       <Cytoscape
         class="graph"
+        role="group"
+        aria-label={`A lead connected to a team of ${members().length}`}
         stylesheet={STYLESHEET}
         layout={{ name: layout(), padding: 40 }}
         events={{ "tap node": (event) => setLog(`Tapped ${event.target.id()}`) }}
@@ -116,6 +118,8 @@ const Live = () => {
       <h2>{COUNT} nodes in a store, ten written every 100 ms</h2>
       <Cytoscape
         class="graph"
+        role="img"
+        aria-label={`A grid of ${COUNT} nodes, colored by their load`}
         elements={state}
         layout={{ name: "preset", padding: 20 }}
         stylesheet={[
@@ -132,6 +136,10 @@ const Live = () => {
 export const App = () => (
   <main>
     <h1>@dschz/solid-cytoscape</h1>
+    <p>
+      Cytoscape.js graphs for SolidJS 2.0.{" "}
+      <a href="https://github.com/dsnchz/solid-cytoscape">Documentation and source</a>
+    </p>
     <Team />
     <Live />
   </main>

@@ -3,6 +3,7 @@ import cytoscape from "cytoscape";
 import {
   createMemo,
   createSignal,
+  createStore,
   Errored,
   flush,
   Loading,
@@ -130,6 +131,31 @@ describe("the instance", () => {
     expect(outer.style.height).toBe("300px");
     expect(outer.style.position).toBe("relative");
   });
+
+  test("role, aria-* and data-* go to the outer element, and are followed", () => {
+    const [label, setLabel] = createSignal("Two services");
+    const { container, cy } = mount((onCreate) => (
+      <Graph
+        role="img"
+        aria-label={label()}
+        data-testid="services"
+        data={{ owner: "ops" }}
+        onCreate={onCreate}
+      />
+    ));
+    const outer = container.querySelector(".solid-cytoscape")!;
+
+    expect(outer.getAttribute("role")).toBe("img");
+    expect(outer.getAttribute("aria-label")).toBe("Two services");
+    expect(outer.getAttribute("data-testid")).toBe("services");
+    // `data` is an option of Cytoscape: the graph's own data.
+    expect(cy.data("owner")).toBe("ops");
+    expect(outer.hasAttribute("data")).toBe(false);
+
+    setLabel("Three services");
+    flush();
+    expect(outer.getAttribute("aria-label")).toBe("Three services");
+  });
 });
 
 describe("options", () => {
@@ -179,6 +205,60 @@ describe("options", () => {
     flush();
     expect(cy.zoom()).toBe(3);
     expect(cy.pan()).toEqual({ x: 30, y: 20 });
+  });
+
+  test("options held in a store follow a write to one of their fields, each on its own", () => {
+    const [state, setState] = createStore({
+      stylesheet: [{ selector: "node", style: { width: 10 } }],
+      layout: { name: "circle", radius: 50 },
+      pan: { x: 1, y: 1 },
+      events: { tap: () => heard.push("first") },
+    });
+    const heard: string[] = [];
+    let layouts: string[] = [];
+    const { cy } = mount((onCreate) => (
+      <Graph
+        elements={PAIR}
+        stylesheet={state.stylesheet}
+        layout={state.layout}
+        pan={state.pan}
+        events={state.events}
+        onCreate={(created) => {
+          layouts = countLayouts(created);
+          onCreate(created);
+        }}
+      />
+    ));
+    const distance = () => cy.$id("a").position("y") - cy.$id("b").position("y");
+    const before = Math.abs(distance());
+
+    setState((s) => {
+      s.stylesheet[0]!.style.width = 40;
+    });
+    flush();
+    expect(cy.$id("a").width()).toBe(40);
+
+    setState((s) => {
+      s.pan.x = 77;
+    });
+    flush();
+    expect(cy.pan()).toEqual({ x: 77, y: 1 });
+
+    setState((s) => {
+      s.events.tap = () => heard.push("second");
+    });
+    flush();
+    cy.emit("tap");
+    expect(heard).toEqual(["second"]);
+
+    // None of these is a reason to lay the graph out again; a field of the layout is.
+    expect(layouts).toEqual(["circle"]);
+    setState((s) => {
+      s.layout.radius = 90;
+    });
+    flush();
+    expect(layouts).toEqual(["circle", "circle"]);
+    expect([before, Math.abs(distance())]).toEqual([100, 180]);
   });
 
   test("a new stylesheet replaces the previous one", () => {

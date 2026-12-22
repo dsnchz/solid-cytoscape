@@ -5,6 +5,7 @@ import {
   createMemo,
   createRoot,
   createSignal,
+  deep,
   For,
   getOwner,
   Loading,
@@ -35,6 +36,10 @@ const OWN_PROPS = [
   "style",
   "stylesheet",
 ] as const;
+
+/** The props that go to the outer element as they are. (`data` alone is an option of Cytoscape.) */
+const isAttribute = (key: PropertyKey): boolean =>
+  key === "role" || /^(aria|data)-/.test(String(key));
 
 /** The options a live instance has a setter for. The bounds go first: they limit the zoom. */
 const LIVE_OPTIONS = [
@@ -127,7 +132,8 @@ const bindEvents = (cy: cytoscape.Core, events: GraphEvents, guard: Echo["guard"
 export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
   let container!: HTMLDivElement;
 
-  const options = omit(props, ...OWN_PROPS);
+  const options = omit(omit(props, ...OWN_PROPS), isAttribute);
+  const attributes = omit(props, (key) => !isAttribute(key));
 
   // Holds the first sync back until every element of the start is declared.
   const [instance, setInstance] = createSignal<cytoscape.Core>();
@@ -196,16 +202,17 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
     : createMemo(() => props.elements, { transparent: true });
 
   // Before the effect that runs the layout, so that handlers hear of the first one.
-  const events = createMemo(() => props.events);
+  const events = createMemo(() => deep(props.events));
   createEffect(events, {
     effect: (next) => (current && next ? bindEvents(current, next, echo.guard) : undefined),
     error: throwToBoundary,
   });
 
   // A memo each: an inline prop is a new object on every read, and has to be read again only for
-  // a change of its own.
-  const stylesheet = createMemo(() => props.stylesheet);
-  const layoutOptions = createMemo(() => props.layout);
+  // a change of its own. `deep`, here and below, follows the fields of an object in a store, and
+  // hands Cytoscape a plain one.
+  const stylesheet = createMemo(() => deep(props.stylesheet));
+  const layoutOptions = createMemo(() => deep(props.layout));
 
   let layout: cytoscape.Layouts | undefined;
   let created = false;
@@ -293,7 +300,7 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
   createEffect(
     () => {
       const live: Record<string, unknown> = {};
-      for (const key of LIVE_OPTIONS) live[key] = props[key];
+      for (const key of LIVE_OPTIONS) live[key] = deep(props[key]);
       return live as LiveOptions;
     },
     {
@@ -323,6 +330,7 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
 
   return (
     <div
+      {...attributes}
       ref={props.ref}
       id={props.id}
       class={["solid-cytoscape", props.class]}

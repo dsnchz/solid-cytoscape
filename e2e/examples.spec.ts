@@ -183,3 +183,12 @@ test("DerivedExample", async ({ open }) => {
   const graph = await open("DerivedExample");
   expect(await graph.read(EDGES)).toEqual(["a > b", "a > c", "b > c"]);
 });
+
+test("AccessibleExample", async ({ open, page }) => {
+  const graph = await open("AccessibleExample");
+
+  await expect(
+    page.getByRole("img", { name: "The order service calls the payment service" }),
+  ).toBeVisible();
+  expect(await graph.read((cy) => cy.edges().length)).toBe(1);
+});

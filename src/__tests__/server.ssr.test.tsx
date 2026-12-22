@@ -9,6 +9,8 @@ test("renders the outer element, and nothing of the graph", () => {
   const html = renderToString(() => (
     <Cytoscape
       class="server"
+      role="img"
+      aria-label="Two services"
       style={{ height: "300px" }}
       elements={[{ data: { id: "a" } }]}
       events={{ tap: () => {} }}
@@ -19,6 +21,7 @@ test("renders the outer element, and nothing of the graph", () => {
 
   expect(html).toContain('class="solid-cytoscape server"');
   expect(html).toContain("height:300px");
+  expect(html).toContain('aria-label="Two services"');
   expect(html).not.toContain("<canvas");
   expect(html).not.toContain("secret label");
 });

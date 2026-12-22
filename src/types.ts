@@ -58,7 +58,14 @@ export type GraphElements =
 /** What of `cytoscape()`'s options is not a prop of the same name. */
 type OwnOption = "container" | "elements" | "layout" | "style";
 
-export type CytoscapeProps = Readonly<Omit<cytoscape.CytoscapeOptions, OwnOption>> & {
+/** Attributes for the outer element, for assistive technology and for tests. */
+type OuterAttributes = Readonly<JSX.AriaAttributes> & {
+  readonly [Name in `data-${string}`]?: string | number | boolean | undefined;
+};
+
+type PassedProps = Readonly<Omit<cytoscape.CytoscapeOptions, OwnOption>> & OuterAttributes;
+
+export type CytoscapeProps = PassedProps & {
   /** The elements of the graph, next to the ones declared as children. */
   readonly elements?: GraphElements;
 

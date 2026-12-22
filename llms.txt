@@ -30,6 +30,9 @@ import { Cytoscape, useCytoscape, useCytoscapeState } from "@dschz/solid-cytosca
 ## Rules
 
 - `style` is CSS for the container; the graph's style is `stylesheet`.
+- `role`, `aria-*` and `data-*` go to the container. A canvas says nothing to a screen reader: set `role="img"` and
+  `aria-label`, or `role="group"` when there are controls above the graph.
+- `stylesheet`, `layout`, `events` and `pan` can live in a store: a write to a nested field is applied.
 - Element data goes in `data`, class names in `classes`.
 - Ids are shared by nodes and edges: no node and edge with the same one. A node needs one; an edge without one gets a generated id.
 - Props are applied when they change, never re-asserted: user drags, selection, zoom and `cy.*` calls stay.
