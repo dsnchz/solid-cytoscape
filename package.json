@@ -1,6 +1,6 @@
 {
   "name": "@dschz/solid-cytoscape",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "SolidJS components for Cytoscape.js: declarative, fine-grained graph visualization",
   "keywords": [
     "cytoscape",
