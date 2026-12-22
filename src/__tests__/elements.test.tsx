@@ -141,17 +141,79 @@ describe("children", () => {
     expect(parentOf(cy, "child")).toBe("b");
   });
 
-  test("warns about an id that two elements share", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    mount((onCreate) => (
+  test("a node declared in several places exists while one of them does", () => {
+    const warn = vi.spyOn(console, "warn");
+    const [orders, setOrders] = createStore([
+      { id: "o1", items: [{ sku: "tea", name: "Tea" }] },
+      {
+        id: "o2",
+        items: [
+          { sku: "tea", name: "Tea" },
+          { sku: "jam", name: "Jam" },
+        ],
+      },
+    ]);
+    const { cy } = mount((onCreate) => (
       <Graph onCreate={onCreate}>
-        <Cytoscape.Node id="a" />
-        <Cytoscape.Node id="a" />
+        <For each={orders}>
+          {(order) => (
+            <>
+              <Cytoscape.Node id={order.id} />
+              <For each={order.items}>
+                {(item) => (
+                  <>
+                    <Cytoscape.Node id={item.sku} data={{ label: item.name }} />
+                    <Cytoscape.Edge
+                      id={`${order.id}-${item.sku}`}
+                      source={order.id}
+                      target={item.sku}
+                    />
+                  </>
+                )}
+              </For>
+            </>
+          )}
+        </For>
+      </Graph>
+    ));
+    expect(ids(cy.elements())).toEqual(["jam", "o1", "o1-tea", "o2", "o2-jam", "o2-tea", "tea"]);
+
+    // The last to declare it goes, then the only one left.
+    setOrders((all) => {
+      all.splice(1, 1);
+    });
+    flush();
+    expect(ids(cy.elements())).toEqual(["o1", "o1-tea", "tea"]);
+    expect(cy.$id("tea").data("label")).toBe("Tea");
+
+    setOrders((all) => {
+      all.splice(0, 1);
+    });
+    flush();
+    expect(ids(cy.elements())).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("a change that all declarations of a node share does not warn, one that they do not does", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const [shared, setShared] = createSignal("one");
+    const [first, setFirst] = createSignal<string>();
+    const { cy } = mount((onCreate) => (
+      <Graph onCreate={onCreate}>
+        <Cytoscape.Node id="a" data={{ label: first() ?? shared() }} />
+        <Cytoscape.Node id="a" data={{ label: shared() }} />
       </Graph>
     ));
 
+    setShared("two");
+    flush();
+    expect(cy.$id("a").data("label")).toBe("two");
+    expect(warn).not.toHaveBeenCalled();
+
+    setFirst("other");
+    flush();
     expect(warn.mock.calls).toEqual([
-      ['[solid-cytoscape] More than one element is declared with the id "a".'],
+      ['[solid-cytoscape] The id "a" is declared more than once, and the declarations differ.'],
     ]);
   });
 

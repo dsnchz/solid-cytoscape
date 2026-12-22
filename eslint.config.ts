@@ -12,7 +12,13 @@ const solidPlugin: CompatiblePlugin = solid.plugins.solid;
 export default tseslint.config(
   {
     // config with just ignores is the replacement for `.eslintignore`
-    ignores: ["**/build/**", "**/coverage/**", "**/dist/**", "**/node_modules/**"],
+    ignores: [
+      "**/build/**",
+      "**/coverage/**",
+      "**/dist/**",
+      "**/node_modules/**",
+      "e2e/examples/**",
+    ],
   },
   js.configs.recommended,
   tseslint.configs.strict,

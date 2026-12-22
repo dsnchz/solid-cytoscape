@@ -6,5 +6,10 @@ node_modules
 .DS_Store
 /*.tgz
 
+# e2e
+e2e/examples
+playwright-report
+test-results
+
 # Agent context & planning (local-only, per-machine)
 .agent/

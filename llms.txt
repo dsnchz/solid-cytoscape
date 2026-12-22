@@ -8,6 +8,7 @@ npm install @dschz/solid-cytoscape cytoscape solid-js @solidjs/web
 ```
 
 ```tsx
+// Overview, not a complete program
 import { Cytoscape, useCytoscape, useCytoscapeState } from "@dschz/solid-cytoscape";
 
 <Cytoscape
@@ -15,7 +16,7 @@ import { Cytoscape, useCytoscape, useCytoscapeState } from "@dschz/solid-cytosca
   elements={graph} // optional: a list, or { nodes, edges }; a store, projection or async value too
   stylesheet={[{ selector: "node", style: { label: "data(label)" } }]} // Cytoscape's `style` option
   layout={{ name: "cose" }}
-  events={{ "tap node": (event) => open(event.target.id()) }}
+  events={{ "tap node": (event) => show(event.target.id()) }}
   onCreate={(cy) => {}}
 >
   <Cytoscape.Node id="group">
@@ -30,18 +31,540 @@ import { Cytoscape, useCytoscape, useCytoscapeState } from "@dschz/solid-cytosca
 
 - `style` is CSS for the container; the graph's style is `stylesheet`.
 - Element data goes in `data`, class names in `classes`.
-- Ids are unique across nodes and edges. A node needs one; an edge without one gets a generated id.
+- Ids are shared by nodes and edges: no node and edge with the same one. A node needs one; an edge without one gets a generated id.
 - Props are applied when they change, never re-asserted: user drags, selection, zoom and `cy.*` calls stay.
 - Edges wait for both nodes, nodes for their parent. Order of declaration does not matter.
 - `layout` runs at the start, when it changes, and when elements are added, removed or moved.
   `relayout={false}` turns the last off. A `zoom` or `pan` prop makes layouts default to `fit: false`.
-- Event keys are one event name, then an optional selector: `"tap node.big"`. Not several names.
-- Handlers in `events` do not hear changes made by props; `cy.on()` listeners do.
 - `useCytoscape()` and `useCytoscapeState(events, read, { equals }?)` work only inside `<Cytoscape>`. Both
   return accessors that wait for the instance. `read` returns a new object? Pass `equals` to compare it.
 - `cy` is not reactive. Use `useCytoscapeState("select unselect", (cy) => cy.$(":selected").length)`.
 - Options without a Cytoscape setter (`wheelSensitivity`, `renderer`, `headless`, ...) are read once.
 - Extensions: `cytoscape.use(extension)` at module level, before rendering.
+
+## Events: the `events` map
+
+A key is one event name, optionally followed by a selector. The value is the handler.
+
+```txt
+events={{ "tap node.vip": (event) => ... }}
+           │   └────────── selector: any Cytoscape selector, may contain spaces ("node > edge")
+           └────────────── event name: exactly one ("tap dbltap" is wrong: use two keys)
+```
+
+| Key                       | Fires for                                                               |
+| ------------------------- | ----------------------------------------------------------------------- |
+| `tap`                     | A tap anywhere: nodes, edges and the background                         |
+| `"tap node"`              | Any node                                                                |
+| `"tap edge"`              | Any edge                                                                |
+| `"tap node.vip"`          | Nodes with the class `vip`                                              |
+| `"tap #ann"`              | The element with the id `ann`                                           |
+| `"tap node[load > 80]"`   | Nodes whose `data.load` is over 80 at that moment                       |
+| `"tap node:selected"`     | Nodes that are selected                                                 |
+| `"tap node:parent"`       | Compound nodes                                                          |
+| `layoutstop`, `zoom`, ... | The graph itself: no selector                                           |
+
+Common names: `tap`, `dbltap`, `taphold`, `cxttap` (right click or two-finger tap), `mouseover`, `mouseout`,
+`select`, `unselect`, `boxselect` (each element a box selected), `grab`, `drag`, `dragfree` (dropped after a
+move), `position`, `add`, `remove`, `data`, `layoutstart`, `layoutstop`, `pan`, `zoom`, `viewport`. Any other
+name works too, such as those extensions emit. Prefer `tap` over `click`: it covers touch.
+
+What a handler gets: `event.target` (the element, or `event.cy` for the background), `event.cy`,
+`event.position` (graph coordinates), `event.renderedPosition` (pixels in the container),
+`event.originalEvent` (the DOM event: `shiftKey`, `preventDefault()`), and then whatever an extension passes.
+
+Behavior:
+
+- Handlers hear the user, layouts and calls on `cy`. They do NOT hear changes your own props make, so
+  writing `selected` or `position` back to state cannot loop. Listeners added with `cy.on()` hear everything.
+- The order is: the element's own `events`, its compound node's, the graph's. `event.stopPropagation()` in an
+  element's handler ends it there.
+- Every matching key fires: a tap on a `vip` node runs `tap`, `"tap node"` and `"tap node.vip"`.
+- In a compound node's own `events`, `event.target` may be a node inside it.
+- `ready` has already fired by the time handlers are attached: use `onCreate`.
+- An `undefined` handler is fine: `events={{ tap: enabled() ? handler : undefined }}`.
+
+### Tap a node, tap the background
+
+```tsx
+import { Cytoscape } from "@dschz/solid-cytoscape";
+import { createSignal } from "solid-js";
+
+export const TapExample = () => {
+  const [open, setOpen] = createSignal<string>();
+  return (
+    <>
+      <Cytoscape
+        style={{ height: "300px" }}
+        events={{
+          "tap node": (event) => setOpen(event.target.id()),
+          tap: (event) => {
+            if (event.target === event.cy) setOpen(undefined); // the background, not an element
+          },
+        }}
+      >
+        <Cytoscape.Node id="ann" />
+        <Cytoscape.Node id="bob" />
+      </Cytoscape>
+      <output>{open() ?? "nothing"}</output>
+    </>
+  );
+};
+```
+
+### One element's own handlers
+
+Use these when the handler needs what is in scope where the element is declared.
+
+```tsx
+import { Cytoscape } from "@dschz/solid-cytoscape";
+import { createSignal, For } from "solid-js";
+
+export const OwnEventsExample = () => {
+  const people = [
+    { id: "ann", phone: "555-0100" },
+    { id: "bob", phone: "555-0199" },
+  ];
+  const [calling, setCalling] = createSignal("");
+  return (
+    <>
+      <Cytoscape style={{ height: "300px" }}>
+        <For each={people}>
+          {(person) => (
+            <Cytoscape.Node id={person.id} events={{ tap: () => setCalling(person.phone) }} />
+          )}
+        </For>
+      </Cytoscape>
+      <output>{calling()}</output>
+    </>
+  );
+};
+```
+
+### Selection in a signal, both ways
+
+```tsx
+import { Cytoscape } from "@dschz/solid-cytoscape";
+import { createSignal, For } from "solid-js";
+
+export const SelectionExample = () => {
+  const [selected, setSelected] = createSignal<readonly string[]>([]);
+  return (
+    <>
+      <button onClick={() => setSelected(["bob"])}>Select Bob</button>
+      <Cytoscape
+        style={{ height: "300px" }}
+        events={{
+          "select node": (event) => setSelected((all) => [...all, event.target.id()]),
+          "unselect node": (event) =>
+            setSelected((all) => all.filter((id) => id !== event.target.id())),
+        }}
+      >
+        <For each={["ann", "bob"]}>
+          {(id) => <Cytoscape.Node id={id} selected={selected().includes(id)} />}
+        </For>
+      </Cytoscape>
+      <output>{selected().join(", ")}</output>
+    </>
+  );
+};
+```
+
+### Highlight a node's neighborhood on hover
+
+Classes added with `addClass` stay out of the way of the `classes` prop.
+
+```tsx
+import { Cytoscape } from "@dschz/solid-cytoscape";
+
+export const HoverExample = () => (
+  <Cytoscape
+    style={{ height: "300px" }}
+    stylesheet={[{ selector: ".dim", style: { opacity: 0.2 } }]}
+    events={{
+      "mouseover node": (event) => {
+        event.cy.elements().not(event.target.closedNeighborhood()).addClass("dim");
+      },
+      "mouseout node": (event) => {
+        event.cy.elements().removeClass("dim");
+      },
+    }}
+  >
+    <Cytoscape.Node id="ann" />
+    <Cytoscape.Node id="bob" />
+    <Cytoscape.Node id="cat" />
+    <Cytoscape.Edge source="ann" target="bob" />
+  </Cytoscape>
+);
+```
+
+### Context menu
+
+```tsx
+import { Cytoscape } from "@dschz/solid-cytoscape";
+import { createSignal, Show } from "solid-js";
+
+export const MenuExample = () => {
+  const [menu, setMenu] = createSignal<{ id: string; x: number; y: number }>();
+  return (
+    <Cytoscape
+      style={{ height: "300px" }}
+      events={{
+        "cxttap node": (event) => setMenu({ id: event.target.id(), ...event.renderedPosition }),
+        tap: () => setMenu(undefined),
+        viewport: () => setMenu(undefined), // panned or zoomed
+      }}
+    >
+      <Cytoscape.Node id="ann" />
+      <Show when={menu()}>
+        {(at) => (
+          <menu
+            style={{
+              position: "absolute",
+              left: `${at().x}px`,
+              top: `${at().y}px`,
+              "pointer-events": "auto",
+            }}
+          >
+            <button onClick={() => setMenu(undefined)}>Hide {at().id}</button>
+          </menu>
+        )}
+      </Show>
+    </Cytoscape>
+  );
+};
+```
+
+### Editor: double tap to add, drop to save, shift-tap to remove
+
+```tsx
+import { Cytoscape } from "@dschz/solid-cytoscape";
+import { createStore } from "solid-js";
+
+export const EditorExample = () => {
+  const [graph, setGraph] = createStore({
+    nodes: [{ data: { id: "n0" }, position: { x: 100, y: 100 } }],
+  });
+  let count = 1;
+  return (
+    <>
+      <Cytoscape
+        style={{ height: "300px" }}
+        elements={graph} // the nodes have positions and there is no layout: they stay where they are
+        events={{
+          dbltap: (event) => {
+            if (event.target !== event.cy) return;
+            const node = { data: { id: `n${count++}` }, position: { ...event.position } };
+            setGraph((draft) => {
+              draft.nodes.push(node);
+            });
+          },
+          "dragfree node": (event) => {
+            const { x, y } = event.target.position();
+            const id = event.target.id();
+            setGraph((draft) => {
+              const node = draft.nodes.find((n) => n.data.id === id);
+              if (node) node.position = { x, y };
+            });
+          },
+          "tap node": (event) => {
+            if (!event.originalEvent.shiftKey) return;
+            const id = event.target.id();
+            setGraph((draft) => {
+              draft.nodes = draft.nodes.filter((n) => n.data.id !== id);
+            });
+          },
+        }}
+      />
+      <output>{graph.nodes.map((n) => `${n.data.id}@${Math.round(n.position.x)}`).join(" ")}</output>
+    </>
+  );
+};
+```
+
+### Events of an extension
+
+Register the extension, start it in `onCreate`, and listen by name. Extra arguments follow the event.
+
+```tsx
+import { Cytoscape } from "@dschz/solid-cytoscape";
+import type { EdgeSingular, NodeSingular } from "cytoscape";
+import { createSignal } from "solid-js";
+
+// cytoscape.use(edgehandles) at module level, and onCreate={(cy) => cy.edgehandles()}
+export const ExtensionExample = () => {
+  const [drawn, setDrawn] = createSignal("");
+  return (
+    <>
+      <Cytoscape
+        style={{ height: "300px" }}
+        events={{
+          ehcomplete: (_event, source: NodeSingular, target: NodeSingular, edge: EdgeSingular) => {
+            edge.remove(); // the extension's own: declare it in your state instead
+            setDrawn(`${source.id()} to ${target.id()}`);
+          },
+        }}
+      />
+      <output>{drawn()}</output>
+    </>
+  );
+};
+```
+
+## Graph state as accessors: `useCytoscapeState`
+
+Use `events` to DO something when an event happens, `useCytoscapeState` to SHOW something about the graph. It
+reads again after any of the space-separated events, whoever caused them.
+
+```tsx
+import { Cytoscape, useCytoscape, useCytoscapeState } from "@dschz/solid-cytoscape";
+import { Show } from "solid-js";
+
+const Toolbar = () => {
+  const cy = useCytoscape();
+  const zoom = useCytoscapeState("zoom", (cy) => cy.zoom());
+  const count = useCytoscapeState("select unselect remove", (cy) => cy.$("node:selected").length);
+  return (
+    <div style={{ "pointer-events": "auto" }}>
+      <button onClick={() => cy().fit(undefined, 30)}>Fit</button>
+      <output>
+        {Math.round(zoom() * 100)}%, {count()} selected
+      </output>
+    </div>
+  );
+};
+
+/** HTML that follows the selected node while it is dragged and the graph is panned or zoomed. */
+const Tooltip = () => {
+  const at = useCytoscapeState("select unselect remove position pan zoom resize", (cy) => {
+    const node = cy.nodes(":selected").first();
+    return node.nonempty() ? { id: node.id(), ...node.renderedPosition() } : undefined;
+  });
+  return (
+    <Show when={at()}>
+      {(node) => (
+        <div
+          class="tooltip"
+          style={{ position: "absolute", left: `${node().x}px`, top: `${node().y}px` }}
+        >
+          {node().id}
+        </div>
+      )}
+    </Show>
+  );
+};
+
+export const StateExample = () => (
+  <Cytoscape style={{ height: "300px" }}>
+    <Cytoscape.Node id="ann" />
+    <Cytoscape.Node id="bob" />
+    <Toolbar />
+    <Tooltip />
+  </Cytoscape>
+);
+```
+
+## Data
+
+| Your data                                    | Write                                                                 |
+| -------------------------------------------- | --------------------------------------------------------------------- |
+| Tables with foreign keys and join tables     | One `<For>` per table: things are nodes, relations are edges          |
+| A row that points into its own table         | The node, and a `<Show>` with the edge                                |
+| Nested objects                               | Nested `<For>`s. A node declared in several places is one node        |
+| An adjacency list, or anything needing loops | A `createMemo` that returns a list, passed as `elements`              |
+| Cytoscape JSON                               | `elements`                                                            |
+
+- Primary keys repeat between tables, ids in a graph cannot: use `customer:1`, `order:1`. Look them up with
+  `cy.$id("order:1")`; in a selector `:` needs escaping, so select groups by class.
+- Do not sort or dedupe nodes and edges first: edges wait for their nodes, and equal declarations of one id
+  are one element. It is there until the last of them is gone. Different ones warn.
+
+### Rows with a foreign key
+
+A row with a foreign key into its own table. The README has a full example with a join table.
+
+```tsx
+import { Cytoscape } from "@dschz/solid-cytoscape";
+import { For, Show } from "solid-js";
+
+const EMPLOYEES = [
+  { id: "ann", managerId: null },
+  { id: "bob", managerId: "ann" },
+  { id: "cat", managerId: "ann" },
+];
+
+export const SelfReferenceExample = () => (
+  <Cytoscape style={{ height: "300px" }}>
+    <For each={EMPLOYEES}>
+      {(employee) => (
+        <>
+          <Cytoscape.Node id={employee.id} />
+          <Show when={employee.managerId}>
+            {(managerId) => <Cytoscape.Edge source={managerId()} target={employee.id} />}
+          </Show>
+        </>
+      )}
+    </For>
+  </Cytoscape>
+);
+```
+
+### Any other shape: derive a list
+
+```tsx
+import { Cytoscape } from "@dschz/solid-cytoscape";
+import { createMemo } from "solid-js";
+
+export const DerivedExample = (props: { links: Record<string, readonly string[]> }) => {
+  // An adjacency list: { a: ["b", "c"], b: ["c"] }
+  const elements = createMemo(() =>
+    Object.entries(props.links).flatMap(([id, targets]) => [
+      { data: { id } },
+      ...targets.map((target) => ({ data: { source: id, target } })),
+    ]),
+  );
+  return <Cytoscape style={{ height: "300px" }} elements={elements()} />;
+};
+```
+
+### Live updates: a store
+
+```tsx
+import { Cytoscape } from "@dschz/solid-cytoscape";
+import { createStore } from "solid-js";
+
+export const StoreExample = () => {
+  const [graph, setGraph] = createStore({
+    nodes: [{ data: { id: "a", load: 0 } }, { data: { id: "b", load: 0 } }],
+    edges: [{ data: { id: "ab", source: "a", target: "b" } }],
+  });
+  const heat = () =>
+    setGraph((draft) => {
+      draft.nodes[0]!.data.load = 100; // patches node "a" only
+    });
+  return (
+    <>
+      <button onClick={heat}>Heat</button>
+      <Cytoscape
+        style={{ height: "300px" }}
+        elements={graph}
+        stylesheet={[
+          { selector: "node", style: { "background-color": "mapData(load, 0, 100, blue, red)" } },
+        ]}
+      />
+    </>
+  );
+};
+```
+
+### Snapshots from a server: a projection
+
+`reconcile` finds what differs by id, and only that reaches the graph. Rows need a top-level `id` for it.
+
+```tsx
+import { Cytoscape } from "@dschz/solid-cytoscape";
+import { createProjection, reconcile } from "solid-js";
+
+type Service = { id: string; load: number };
+
+export const ProjectionExample = (props: { services: Service[] }) => {
+  const rows = () => props.services.map((s) => ({ id: s.id, data: { id: s.id, load: s.load } }));
+  const graph = createProjection<{ nodes: ReturnType<typeof rows> }>(
+    (draft) => {
+      reconcile(rows(), "id")(draft.nodes);
+    },
+    { nodes: [] },
+  );
+  return <Cytoscape style={{ height: "300px" }} elements={graph} />;
+};
+```
+
+### Async
+
+The graph is there from the start and fills when the data lands. A refetch keeps the previous elements.
+
+```tsx
+import { Cytoscape, type GraphElements } from "@dschz/solid-cytoscape";
+import { createMemo, Errored } from "solid-js";
+
+export const AsyncExample = (props: { load: () => Promise<GraphElements> }) => {
+  const graph = createMemo(() => props.load());
+  return (
+    <Errored fallback={(error, retry) => <button onClick={retry}>Retry: {String(error())}</button>}>
+      <Cytoscape style={{ height: "300px" }} elements={graph()} />
+    </Errored>
+  );
+};
+```
+
+## Layouts
+
+```tsx
+import { Cytoscape } from "@dschz/solid-cytoscape";
+import type { LayoutOptions } from "cytoscape";
+import { createSignal } from "solid-js";
+
+export const LayoutExample = () => {
+  const [layout, setLayout] = createSignal<LayoutOptions>({ name: "circle" });
+  const asTree = () => setLayout({ name: "breadthfirst", directed: true, animate: true });
+  return (
+    <>
+      <button onClick={asTree}>As a tree</button>
+      <Cytoscape
+        style={{ height: "300px" }}
+        layout={layout()} // runs again when it changes
+        relayout={false} // but not when elements come and go
+      >
+        <Cytoscape.Node id="a" />
+        <Cytoscape.Node id="b" />
+        <Cytoscape.Node id="c" />
+        <Cytoscape.Edge source="a" target="b" />
+        <Cytoscape.Edge source="a" target="c" />
+      </Cytoscape>
+    </>
+  );
+};
+```
+
+In a container without a size (a hidden tab, `display: none`) the layout waits until there is one.
+
+An extension such as dagre: `cytoscape.use(dagre)` at module level, then
+`layout={{ name: "dagre" } as cytoscape.LayoutOptions}` (its options are not in Cytoscape's types).
+
+## Algorithms, animations, exports
+
+All of Cytoscape is on the instance: `useCytoscape()` inside the graph, `onCreate` outside it.
+
+```tsx
+import { Cytoscape, useCytoscape } from "@dschz/solid-cytoscape";
+
+const PathButton = () => {
+  const cy = useCytoscape();
+  const showPath = () => {
+    const { path } = cy().elements().aStar({ root: "#a", goal: "#c" });
+    path.addClass("path");
+  };
+  return (
+    <button style={{ "pointer-events": "auto" }} onClick={showPath}>
+      Shortest path
+    </button>
+  );
+};
+
+export const AlgorithmExample = () => (
+  <Cytoscape
+    style={{ height: "300px" }}
+    stylesheet={[{ selector: "edge.path", style: { "line-color": "red" } }]}
+  >
+    <Cytoscape.Node id="a" />
+    <Cytoscape.Node id="b" />
+    <Cytoscape.Node id="c" />
+    <Cytoscape.Edge id="ab" source="a" target="b" />
+    <Cytoscape.Edge id="bc" source="b" target="c" />
+    <PathButton />
+  </Cytoscape>
+);
+```
 
 ## Performance
 

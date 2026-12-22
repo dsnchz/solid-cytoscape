@@ -9,7 +9,9 @@ export type CytoscapeEventName =
   | cytoscape.GraphEventName;
 
 type EventMap<Event> = {
-  readonly [Name in CytoscapeEventName | (string & {})]?: (event: Event) => void;
+  // The extra arguments are what an extension emits with its event: only it knows their types.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly [Name in CytoscapeEventName | (string & {})]?: (event: Event, ...extra: any[]) => void;
 };
 
 /**
@@ -38,7 +40,9 @@ export type NodeEvents = EventMap<cytoscape.EventObjectNode>;
 export type EdgeEvents = EventMap<cytoscape.EventObjectEdge>;
 
 /** @internal */
-export type ElementEvents = Readonly<Record<string, ((event: never) => void) | undefined>>;
+export type ElementEvents = Readonly<
+  Record<string, ((event: never, ...extra: never[]) => void) | undefined>
+>;
 
 /**
  * The elements of a graph: a list of nodes and edges, or a list of each. Every element is tracked

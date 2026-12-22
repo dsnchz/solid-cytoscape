@@ -342,6 +342,63 @@ describe("events", () => {
     expect(log).toEqual(["own a", "graph", "big a", "graph", "own ab", "graph"]);
   });
 
+  test("handlers get the extra arguments that extensions emit", () => {
+    const log: unknown[] = [];
+    const { cy } = mount((onCreate) => (
+      <Graph
+        onCreate={onCreate}
+        // As cytoscape-edgehandles does when the user has drawn an edge.
+        events={{ ehcomplete: (event, source, target) => log.push([event.type, source, target]) }}
+      >
+        <Cytoscape.Node id="a" events={{ custom: (_event, extra) => log.push(extra) }} />
+      </Graph>
+    ));
+
+    cy.emit("ehcomplete", ["from", "to"]);
+    cy.$id("a").emit("custom", ["extra"]);
+
+    expect(log).toEqual([["ehcomplete", "from", "to"], "extra"]);
+  });
+
+  test("an event goes from the element to its compound node to the graph, until stopped", () => {
+    const log: string[] = [];
+    const [stop, setStop] = createSignal(false);
+    const { cy } = mount((onCreate) => (
+      <Graph
+        onCreate={onCreate}
+        events={{
+          tap: (event) => log.push(event.target === event.cy ? "background" : "graph"),
+          "tap node": (event) => log.push(`node ${event.target.id()}`),
+        }}
+      >
+        <Cytoscape.Node id="group" events={{ tap: (e) => log.push(`group: ${e.target.id()}`) }}>
+          <Cytoscape.Node
+            id="a"
+            events={{
+              tap: (event) => {
+                log.push("own");
+                if (stop()) event.stopPropagation();
+              },
+            }}
+          />
+        </Cytoscape.Node>
+      </Graph>
+    ));
+    const during = (act: () => void) => {
+      log.length = 0;
+      act();
+      return [...log];
+    };
+
+    // The target stays the element it happened to, also for the compound node's handler.
+    expect(during(() => cy.$id("a").emit("tap"))).toEqual(["own", "group: a", "graph", "node a"]);
+    expect(during(() => cy.emit("tap"))).toEqual(["background"]);
+
+    setStop(true);
+    flush();
+    expect(during(() => cy.$id("a").emit("tap"))).toEqual(["own"]);
+  });
+
   test("a handler can come and go", () => {
     const log: string[] = [];
     const [on, setOn] = createSignal(false);

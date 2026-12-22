@@ -1,10 +1,10 @@
 import type cytoscape from "cytoscape";
 
-import { type ElementSpec, type Fields, FLAGS, samePosition } from "./element";
+import { type ElementSpec, type Fields, FLAGS, sameElement, samePosition } from "./element";
 import type { ElementEvents } from "./types";
 
 type Element = cytoscape.SingularElementReturnValue;
-type Handler = (event: cytoscape.EventObject) => void;
+type Handler = cytoscape.EventHandler;
 
 /** The state an element has when nothing is declared for it: what Cytoscape gives a new one. */
 const defaultFlag = (flag: (typeof FLAGS)[number], group: cytoscape.ElementGroup): boolean =>
@@ -63,7 +63,7 @@ export type Echo = {
   /** Runs `fn` without any guarded handler hearing of it. */
   readonly silence: <T>(fn: () => T) => T;
   /** The guarded handler: the same one for the same handler, so it can be taken off again. */
-  readonly guard: (handler: (event: never) => void) => Handler;
+  readonly guard: (handler: (event: never, ...extra: never[]) => void) => Handler;
 };
 
 export const createEcho = (): Echo => {
@@ -81,8 +81,8 @@ export const createEcho = (): Echo => {
     guard: (handler) => {
       let wrapper = guarded.get(handler);
       if (!wrapper) {
-        wrapper = (event) => {
-          if (!silent) (handler as Handler)(event);
+        wrapper = (event, ...extra) => {
+          if (!silent) (handler as Handler)(event, ...extra);
         };
         guarded.set(handler, wrapper);
       }
@@ -171,7 +171,10 @@ export const inBatch = <T>(cy: cytoscape.Core, fn: () => T): T => {
  * changed. Its cost follows the size of the change, not of the graph.
  */
 export type Graph = {
-  /** Declares an element, or replaces what its owner declared before. */
+  /**
+   * Declares an element, or replaces what its owner declared before. Several owners can declare the
+   * same one: it is there until all of them have released it. The last declaration counts.
+   */
   readonly declare: (owner: object, spec: ElementSpec) => void;
   /** Withdraws what the owner declared. */
   readonly release: (owner: object) => void;
@@ -190,8 +193,13 @@ export const createGraph = (echo: Echo, onChange: () => void): Graph => {
   const dirty = new Set<string>();
   /** Declared elements that refer to a node that is not there: edges held back, orphaned nodes. */
   const waiting = new Set<string>();
-  /** Declarations another owner has replaced. Fine if they are released before the next sync. */
-  const replaced = new Map<object, string>();
+  /**
+   * What other owners say about an id that is declared more than once, by owner. In nested data one
+   * node can turn up in many places: it exists while one of them does.
+   */
+  const others = new Map<string, Map<object, ElementSpec>>();
+  /** Ids declared more than once, with a declaration that changed since the last sync. */
+  const contested = new Set<string>();
 
   const mark = (id: string) => {
     if (dirty.size === 0) onChange();
@@ -202,28 +210,53 @@ export const createGraph = (echo: Echo, onChange: () => void): Graph => {
     const id = owned.get(owner);
     if (id === undefined) return;
     owned.delete(owner);
-    replaced.delete(owner);
-    if (declared.get(id)?.owner !== owner) return;
-    declared.delete(id);
-    mark(id);
+
+    const rest = others.get(id);
+    if (declared.get(id)?.owner !== owner) {
+      rest?.delete(owner);
+    } else {
+      const heir = rest && [...rest].at(-1);
+      if (heir) {
+        rest.delete(heir[0]);
+        declared.set(id, { owner: heir[0], spec: heir[1] });
+      } else {
+        declared.delete(id);
+      }
+      mark(id);
+    }
+    if (rest?.size === 0) others.delete(id);
   };
 
   const declare = (owner: object, spec: ElementSpec) => {
-    if (owned.get(owner) !== spec.id) release(owner);
-    const current = declared.get(spec.id);
-    if (current && current.owner !== owner) replaced.set(current.owner, spec.id);
-    owned.set(owner, spec.id);
-    declared.set(spec.id, { owner, spec });
-    mark(spec.id);
+    const { id } = spec;
+    if (owned.get(owner) !== id) release(owner);
+
+    const current = declared.get(id);
+    let rest = others.get(id);
+    if (current && current.owner !== owner) {
+      if (!rest) others.set(id, (rest = new Map()));
+      rest.set(current.owner, current.spec);
+      rest.delete(owner);
+    }
+    if (rest) contested.add(id);
+
+    owned.set(owner, id);
+    declared.set(id, { owner, spec });
+    mark(id);
   };
 
   const sync = (cy: cytoscape.Core): boolean => {
     if (dirty.size === 0) return false;
 
-    for (const id of new Set(replaced.values())) {
-      console.warn(`[solid-cytoscape] More than one element is declared with the id "${id}".`);
+    for (const id of contested) {
+      const spec = declared.get(id)?.spec;
+      if (!spec || [...(others.get(id)?.values() ?? [])].every((o) => sameElement(o, spec)))
+        continue;
+      console.warn(
+        `[solid-cytoscape] The id "${id}" is declared more than once, and the declarations differ.`,
+      );
     }
-    replaced.clear();
+    contested.clear();
 
     let restructured = false;
     const leaving = new Set<string>();

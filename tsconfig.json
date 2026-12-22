@@ -27,6 +27,9 @@
     "jsx": "preserve",
     "jsxImportSource": "@solidjs/web",
 
+    /* The examples of the documentation import the package by its name. */
+    "paths": { "@dschz/solid-cytoscape": ["./src/index.ts"] },
+
     /* Types */
     "types": ["vite/client", "bun-types", "@testing-library/jest-dom"]
   },

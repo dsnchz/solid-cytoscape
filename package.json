@@ -58,6 +58,7 @@
     "build:playground": "vite build",
     "check:package": "bun scripts/check-package.ts",
     "dev": "vite",
+    "examples": "bun scripts/extract-examples.ts",
     "format": "oxfmt --check",
     "format:fix": "oxfmt",
     "lint": "eslint .",
@@ -69,13 +70,15 @@
     "serve": "vite preview",
     "start": "vite",
     "test": "vitest run",
+    "test:e2e": "bun run examples && playwright test",
     "test:cov": "vitest run --coverage",
     "test:hydration": "vitest run --config vite.config.hydration-server.ts && vitest run --config vite.config.hydration.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun run examples && tsc --noEmit"
   },
   "devDependencies": {
     "@changesets/cli": "3.2.0",
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.62.1",
     "@solidjs/compiler": "2.0.5",
     "@solidjs/diagnostics": "2.0.6",
     "@solidjs/testing-library": "1.0.0-rc.2",

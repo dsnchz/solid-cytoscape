@@ -7,6 +7,8 @@ const TEST_EXCLUDES = [
   ...configDefaults.exclude,
   "src/index.ts",
   "playground",
+  "e2e",
+  "e2e/**",
   // The hydration lane has its own configs (vite.config.hydration*.ts).
   "src/**/*.hydration*.test.{ts,tsx}",
 ];

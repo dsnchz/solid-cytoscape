@@ -176,6 +176,7 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
       setInstance(created);
       return () => {
         disposed = true;
+        unwatch?.();
         // A layout that is still running would go on to move nodes of a destroyed graph.
         layout?.stop();
         created.destroy();
@@ -220,6 +221,9 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
   let styled: cytoscape.StylesheetJson | undefined;
   let laidOut: cytoscape.LayoutOptions | undefined;
 
+  // Stops waiting for the container to get a size, while a layout does.
+  let unwatch: (() => void) | undefined;
+
   const runLayout = (cy: cytoscape.Core, wanted: cytoscape.LayoutOptions | undefined) => {
     if (cy.nodes().empty()) return;
     if (!wanted && graph.positioned()) return;
@@ -228,6 +232,36 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
     const placed = untrack(() => props.zoom !== undefined || props.pan !== undefined);
     layout = cy.layout({ ...(placed && { fit: false }), ...(wanted ?? { name: "grid" }) });
     layout.run();
+  };
+
+  /**
+   * Runs the current layout, once the container has a size. Layouts place nodes in that size: in a
+   * hidden tab all of them would end up in one spot.
+   */
+  const requestLayout = (cy: cytoscape.Core) => {
+    // Waiting already: whatever the layout is by then will run.
+    if (unwatch) return;
+    // A headless graph has no size to wait for.
+    if (props.headless) return runLayout(cy, laidOut);
+
+    const runIfSized = (): boolean => {
+      if (container.clientWidth === 0 || container.clientHeight === 0) return false;
+      // Cytoscape remembers the size it first saw, which may be from before there was one. (Not in
+      // the document at all, it is not even a number, and layouts throw.)
+      if (!(cy.width() > 0 && cy.height() > 0)) cy.resize();
+      runLayout(cy, laidOut);
+      return true;
+    };
+    if (runIfSized()) return;
+
+    const observer = new ResizeObserver(() => {
+      if (runIfSized()) unwatch?.();
+    });
+    observer.observe(container);
+    unwatch = () => {
+      observer.disconnect();
+      unwatch = undefined;
+    };
   };
 
   createEffect(
@@ -257,7 +291,7 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
           const changed = next.layout !== laidOut;
           laidOut = next.layout;
           if ((changed && next.layout) || (restructured && (props.relayout ?? true))) {
-            runLayout(cy, next.layout);
+            requestLayout(cy);
           }
           if (first) setSynced(cy);
         }),
