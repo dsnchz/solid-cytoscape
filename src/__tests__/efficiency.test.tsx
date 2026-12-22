@@ -79,14 +79,14 @@ describe("efficiency", () => {
     // Three elements, and one sync for all of them.
     expect(await measure(() => setLabel("b"))).toMatchObject({ reruns: 3 * 2 + 1, ...clean });
 
-    // The list, what follows it, and the sync: none of the other 500 elements.
+    // The list, what renders it, and the sync: none of the other 500 elements.
     expect(
       await measure(() =>
         setState((s) => {
           s.nodes.push(node(1000));
         }),
       ),
-    ).toMatchObject({ reruns: 3, ...clean });
+    ).toMatchObject({ reruns: 6, ...clean });
 
     // The options, and the content that shows the zoom. Not the elements, the style or the layout.
     expect(await measure(() => setZoom(2))).toMatchObject({ reruns: 3, ...clean });

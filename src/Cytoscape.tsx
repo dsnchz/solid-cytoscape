@@ -5,9 +5,9 @@ import {
   createMemo,
   createRoot,
   createSignal,
+  For,
   getOwner,
   Loading,
-  mapArray,
   omit,
   onCleanup,
   untrack,
@@ -59,13 +59,16 @@ const FILL = { position: "absolute", inset: "0" } as const;
 
 const NO_ELEMENTS: readonly ElementSource[] = [];
 
-const listOf = (elements: GraphElements | undefined): readonly ElementSource[] =>
-  Array.isArray(elements) ? elements : NO_ELEMENTS;
+/** A list can hold both nodes and edges: each element says which it is. */
+const nodesOf = (elements: GraphElements | undefined): readonly ElementSource[] =>
+  (Array.isArray(elements)
+    ? elements
+    : (elements as Exclude<GraphElements, readonly unknown[]> | undefined)?.nodes) ?? NO_ELEMENTS;
 
-const groupOf = (elements: GraphElements | undefined, group: "nodes" | "edges") =>
-  elements && !Array.isArray(elements)
-    ? ((elements as Exclude<GraphElements, readonly unknown[]>)[group] ?? NO_ELEMENTS)
-    : NO_ELEMENTS;
+const edgesOf = (elements: GraphElements | undefined): readonly ElementSource[] =>
+  (Array.isArray(elements)
+    ? undefined
+    : (elements as Exclude<GraphElements, readonly unknown[]> | undefined)?.edges) ?? NO_ELEMENTS;
 
 const applyLiveOptions = (cy: cytoscape.Core, previous: LiveOptions, next: LiveOptions) => {
   for (const key of LIVE_OPTIONS) {
@@ -126,7 +129,7 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
 
   const options = omit(props, ...OWN_PROPS);
 
-  // The component's own effects read the instance itself: `undefined` until it is created.
+  // Holds the first sync back until every element of the start is declared.
   const [instance, setInstance] = createSignal<cytoscape.Core>();
   // Children read it through `cy`, which waits for it. On the server it stays pending.
   // They get it once the first elements are in, so that none of them reads an empty graph.
@@ -139,6 +142,7 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
   const [scope, disposeScope] = createRoot((dispose) => [getOwner()!, dispose] as const);
   onCleanup(disposeScope);
 
+  // Set by the first effect, so it is there in all the others.
   let current: cytoscape.Core | undefined;
   const listeners = new Map<() => void, string>();
   const listen = (events: string, handler: () => void) => {
@@ -159,6 +163,8 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
     if (!disposed) setRevision((n) => n + 1);
   });
 
+  // An effect, not a memo: the container has to be in the document, and a render that is never shown
+  // should not create a graph. Not `onSettled`: `events` would miss the first layout.
   createEffect(
     () => undefined,
     () => {
@@ -184,30 +190,15 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
     },
   );
 
-  // One computation per element, keyed by id: a changed field of a store re-runs one of them, and
-  // a new list re-runs those whose element is another object. While the list first loads there is
-  // nothing to declare, and nothing else waits for it.
+  // Read once for both lists below. (The server has no such memo, hence `transparent`.)
   const elements = isServer
     ? () => props.elements
     : createMemo(() => props.elements, { transparent: true });
-  const declareAll = (list: () => readonly ElementSource[]) =>
-    mapArray(list, (element) => createElement(graph, scope, element), { keyed: keyOf });
-  const flat = declareAll(() => listOf(elements()));
-  const nodes = declareAll(() => groupOf(elements(), "nodes"));
-  const edges = declareAll(() => groupOf(elements(), "edges"));
-  createEffect(
-    () => {
-      flat();
-      nodes();
-      edges();
-    },
-    { effect: () => {}, error: throwToBoundary },
-  );
 
   // Before the effect that runs the layout, so that handlers hear of the first one.
   const events = createMemo(() => props.events);
-  createEffect(() => ({ cy: instance(), events: events() }), {
-    effect: ({ cy, events }) => (cy && events ? bindEvents(cy, events, echo.guard) : undefined),
+  createEffect(events, {
+    effect: (next) => (current && next ? bindEvents(current, next, echo.guard) : undefined),
     error: throwToBoundary,
   });
 
@@ -303,13 +294,13 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
     () => {
       const live: Record<string, unknown> = {};
       for (const key of LIVE_OPTIONS) live[key] = props[key];
-      return { cy: instance(), live: live as LiveOptions };
+      return live as LiveOptions;
     },
     {
       effect: (next, previous) =>
         untrack(() => {
-          const { cy } = next;
-          if (cy) echo.silence(() => applyLiveOptions(cy, previous?.live ?? {}, next.live));
+          const cy = current;
+          if (cy) echo.silence(() => applyLiveOptions(cy, previous ?? {}, next));
         }),
       error: throwToBoundary,
     },
@@ -318,6 +309,17 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
   onCleanup(() => {
     disposed = true;
   });
+
+  // Keyed by id: a changed field of a store re-runs one computation, and a new list re-runs those
+  // whose element is another object.
+  const Declared = (list: { readonly of: readonly ElementSource[] }) => (
+    <For each={list.of} keyed={keyOf}>
+      {(element) => {
+        createElement(graph, scope, element);
+        return null;
+      }}
+    </For>
+  );
 
   return (
     <div
@@ -329,6 +331,11 @@ export const Cytoscape = (props: CytoscapeProps): JSX.Element => {
       <div ref={(el) => (container = el)} style={FILL} />
       <div class="solid-cytoscape-overlay" style={{ ...FILL, "pointer-events": "none" }}>
         <CytoscapeContext value={{ cy, graph, scope, listen }}>
+          {/* The `elements` prop is children too. While it first loads, nothing else waits for it. */}
+          <Loading>
+            <Declared of={nodesOf(elements())} />
+            <Declared of={edgesOf(elements())} />
+          </Loading>
           {/* Children that read the instance wait for it here, not in a <Loading> above, whose
               fallback would take the place of the container the instance needs. */}
           <Loading>{props.children}</Loading>
