@@ -14,7 +14,9 @@
 [Cytoscape.js](https://js.cytoscape.org) graphs for [SolidJS](https://solidjs.com) 2.0: declarative, and
 fine-grained down to the single node and edge.
 
-**[Open the live playground →](https://dsnchz.github.io/solid-cytoscape/)**
+[![The world's flights as one graph, made with solid-cytoscape](https://raw.githubusercontent.com/dsnchz/solid-cytoscape/HEAD/assets/solid-cytoscape-playground.jpg)](https://dsnchz.github.io/solid-cytoscape/)
+
+**[Try it live](https://dsnchz.github.io/solid-cytoscape/)**
 
 Building with an AI agent? The package ships an [`llms.txt`](./llms.txt) cheatsheet
 (`node_modules/@dschz/solid-cytoscape/llms.txt`): the rules, and how to do the common things.
